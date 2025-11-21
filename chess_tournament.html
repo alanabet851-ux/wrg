@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>دوري شطرنج — بنفس ستايل الموقع</title>
+<style>
+:root{
+  --bg1:#061021; --bg2:#0f2a5a; --accent:#ffb800; --cyan:#00e0ff; --card:#0f1730cc; --muted:#9aa4bf;
+  --success:#18d26e; --danger:#e74c3c; --radius:14px;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; font-family:system-ui, Arial, sans-serif; color:#fff;
+  background:
+    radial-gradient(800px 400px at 10% 10%, #07173755, transparent 20%),
+    linear-gradient(135deg, var(--bg1), var(--bg2));
+  min-height:100vh;
+}
+.container{max-width:1100px;margin:20px auto;padding:18px}
+.card{background:var(--card);padding:16px;border-radius:var(--radius);box-shadow:0 10px 30px #00000055;border:1px solid #ffffff12}
+.header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+button{background:var(--accent);color:#1b1300;border:none;padding:10px 14px;border-radius:10px;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;border:1px dashed #ffffff33;color:#fff}
+button.secondary{background:#21345a;color:#fff}
+button.danger{background:var(--danger);color:#fff}
+input,select{padding:8px;border-radius:10px;border:1px solid #334278;background:#0b1632;color:#fff;min-width:120px}
+.table{overflow:auto;margin-top:12px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px;text-align:center;border-bottom:1px solid #ffffff12}
+thead th{background:#0b1b3f;position:sticky;top:0}
+.pair{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-radius:10px;padding:8px;background:#081229;border:1px solid #ffffff10;margin:6px 0}
+.vs{font-weight:800}
+.bad{color:var(--danger)}
+.ok{color:var(--success)}
+.tag{padding:6px 10px;background:#ffffff10;border-radius:999px}
+.ball{width:56px;height:56px;position:fixed;right:12px;bottom:12px;background:url('https://upload.wikimedia.org/wikipedia/commons/4/45/Chess_klt45.svg') center/contain no-repeat;animation:float 3s ease-in-out infinite}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+.hidden{display:none}
+.muted{color:var(--muted);font-size:13px}
+.muted{font-size: 20px;text-align: center;font-weight: bold}
+.card h3{text-align: center;font-size: 26px}
+</style>
+</head>
+<body>
+<div class="ball" aria-hidden="true"></div>
+
+<div class="container" id="page-main">
+  <div class="card header">
+    <h1>دوري الشطرنج — بنفس الستايل</h1>
+    <div class="row">
+      <button onclick="enterAudience()">أنا من الجمهور</button>
+      <button class="secondary" onclick="enterOrganizer()">أنا من المنظمين</button>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <h3>انشَاء دوري روبين كامل (Round-robin)</h3>
+    <div class="muted">ادخل أسماء اللاعبين ثم اضغط "قرعة وجدولة"، النتائج تقبل: 1-0، 0.5-0.5، 0-1</div>
+  </div>
+</div>
+
+<!-- Login -->
+<div class="container hidden" id="page-login">
+  <div class="card header">
+    <h2>تسجيل دخول المنظم</h2>
+    <div class="row">
+      <input id="login-user" placeholder="user" />
+      <input id="login-pass" placeholder="pass" type="password" />
+      <button onclick="doLogin()">دخول</button>
+      <button class="ghost" onclick="goHome()">رجوع</button>
+    </div>
+    <div class="muted" style="width:100%;">الافتراضي: <b>admin</b> / <b>1234</b></div>
+  </div>
+</div>
+
+<!-- Audience -->
+<div class="container hidden" id="page-audience">
+  <div class="card header">
+    <h2>عرض جدول النتائج (للمشاهدين)</h2>
+    <div class="row">
+      <button class="ghost" onclick="goHome()">الصفحة الرئيسية</button>
+    </div>
+  </div>
+
+  <div id="audience-standings"></div>
+  <div id="audience-rounds"></div>
+</div>
+
+<!-- Organizer -->
+<div class="container hidden" id="page-org">
+  <div class="card header">
+    <h2>لوحة المنظم</h2>
+    <div class="row">
+      <button class="ghost" onclick="goHome()">خروج</button>
+      <button class="danger" onclick="resetAll()">مسح الجميع</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>1) تسجيل اللاعبين</h3>
+    <div class="row">
+      <input id="player-input" placeholder="اسم اللاعب" />
+      <button onclick="addPlayer()">إضافة اللاعب</button>
+      <button class="secondary" onclick="runRoundRobin()">🎲 قرعة وجدولة (Round-robin)</button>
+    </div>
+    <div id="players-list" class="row" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h3>2) الترتيب العام + جدول الجولات</h3>
+    <div id="org-standings"></div>
+  </div>
+</div>
+
+<script>
+/* Simple chess tournament (round-robin) — localStorage persistence */
+const AUTH = { user: 'admin', pass: '1234' };
+const state = {
+  players: [],
+  rounds: [], // array of rounds; each round is array of matches {a,b,result: null}
+  standings: {}
+};
+
+/* Persistence */
+function saveAll(){ localStorage.setItem('chess_state', JSON.stringify(state)); }
+function loadAll(){
+  const raw = localStorage.getItem('chess_state');
+  if (raw) {
+    try { Object.assign(state, JSON.parse(raw)); } catch(e){ console.error('bad save'); }
+  }
+}
+
+/* Navigation */
+function show(id){ document.querySelectorAll('[id^="page-"]').forEach(e=>e.classList.add('hidden')); document.getElementById(id).classList.remove('hidden'); }
+function goHome(){ show('page-main') }
+function enterOrganizer(){ show('page-login') }
+function enterAudience(){ show('page-audience'); renderAudience(); }
+function doLogin(){ const u=document.getElementById('login-user').value.trim(); const p=document.getElementById('login-pass').value.trim(); if (u===AUTH.user && p===AUTH.pass){ show('page-org'); renderOrganizer(); } else alert('بيانات الدخول غلط'); }
+
+/* Players */
+function addPlayer(){ const v=document.getElementById('player-input').value.trim(); if(!v) return; if(state.players.includes(v)){ alert('اللاعب موجود'); return; } state.players.push(v); document.getElementById('player-input').value=''; saveAll(); renderPlayersList(); }
+function renderPlayersList(){ const wrap=document.getElementById('players-list'); if(!wrap) return; wrap.innerHTML=''; state.players.forEach((p,i)=>{ const el=document.createElement('div'); el.className='tag'; el.style.display='inline-flex'; el.style.gap='8px'; el.innerHTML=`<span>♟️ ${p}</span> <button class="ghost" onclick="removePlayer(${i})">حذف</button>`; wrap.appendChild(el); }); }
+function removePlayer(i){ state.players.splice(i,1); saveAll(); renderPlayersList(); }
+
+/* Schedule: Round-robin (each pair once) */
+function runRoundRobin(){ if(state.players.length<2){ alert('سجل لاعبين على الأقل'); return; }
+  // create all pairs
+  const players = [...state.players];
+  const pairs=[];
+  for(let i=0;i<players.length;i++){
+    for(let j=i+1;j<players.length;j++) pairs.push({a:players[i], b:players[j], result:null});
+  }
+  // simple distribution into rounds (greedy) — try to balance by rounds: round-robin pairing using circle method
+  const rounds = [];
+  const N = players.length;
+  const even = (N % 2 === 0);
+  const arr = [...players];
+  if(!even) arr.push('__BYE__');
+  const M = arr.length;
+  for(let r=0;r<M-1;r++){
+    const round = [];
+    for(let i=0;i<M/2;i++){
+      const a = arr[i], b = arr[M-1-i];
+      if(a!=='__BYE__' && b!=='__BYE__') round.push({a,b,result:null});
+    }
+    rounds.push(round);
+    // rotate
+    arr.splice(1,0,arr.pop());
+  }
+  state.rounds = rounds;
+  // init standings
+  state.standings = {};
+  state.players.forEach(p=> state.standings[p] = { name:p, played:0, win:0, draw:0, loss:0, pts:0.0 });
+  saveAll(); renderOrganizer(); renderAudience(); alert('تم إنشاء الجدول (Round-robin)');
+}
+
+/* Standings calc from rounds */
+function rebuildStandings(){ // reset
+  state.players.forEach(p=> state.standings[p] = { name:p, played:0, win:0, draw:0, loss:0, pts:0.0 });
+  state.rounds.forEach(round=>{
+    round.forEach(m=>{
+      if(!m.result) return;
+      const [sA,sB] = m.result; // numbers
+      const A = state.standings[m.a]; const B = state.standings[m.b];
+      if(!A||!B) return;
+      A.played++; B.played++;
+      if(sA> sB){ A.win++; B.loss++; A.pts += 1; }
+      else if(sA< sB){ B.win++; A.loss++; B.pts += 1; }
+      else { A.draw++; B.draw++; A.pts += 0.5; B.pts += 0.5; }
+    });
+  });
+  saveAll(); }
+
+/* Organizer render */
+function renderOrganizer(){ renderPlayersList(); renderStandingsOrg(); }
+function renderStandingsOrg(){ const host=document.getElementById('org-standings'); if(!host) return; host.innerHTML=''; if(state.rounds.length===0){ host.innerHTML='<div class="muted">لا يوجد جدول بعد — أنشئ القرعة</div>'; return; }
+  // standings
+  rebuildStandings();
+  const sorted = Object.values(state.standings).slice().sort((A,B)=>{ if(B.pts!==A.pts) return B.pts - A.pts; if(B.win !== A.win) return B.win - A.win; return A.name.localeCompare(B.name, 'ar'); });
+  let html = `<div class="table"><table><thead><tr><th>اللاعب</th><th>لعب</th><th>فوز</th><th>تعادل</th><th>خسارة</th><th>نقاط</th></tr></thead><tbody>`;
+  sorted.forEach(t=> html += `<tr><td>${t.name}</td><td>${t.played}</td><td>${t.win}</td><td>${t.draw}</td><td>${t.loss}</td><td><b>${t.pts}</b></td></tr>`);
+  html += `</tbody></table></div>`;
+  // rounds & match editors
+  html += `<div style="margin-top:12px"><h4>جولات المباريات</h4>`;
+  state.rounds.forEach((round,ri)=>{
+    html += `<div class="card" style="margin-bottom:8px"><h4>الجولة ${ri+1}</h4>`;
+    if(round.length===0) html += `<div class="muted">لا مباريات</div>`;
+    round.forEach((m,mi)=>{
+      const val = resultToLabel(m.result);
+      html += `<div class="pair" id="m-${ri}-${mi}"><span>${m.a}</span><span class="vs">—</span><span>${m.b}</span>
+        <select id="sel-${ri}-${mi}">
+          <option value="">اختر النتيجة</option>
+          <option value="1-0" ${val==='1-0' ? 'selected' : ''}>1 - 0 (أول يفوز)</option>
+          <option value="0.5-0.5" ${val==='0.5-0.5' ? 'selected' : ''}>0.5 - 0.5 (تعادل)</option>
+          <option value="0-1" ${val==='0-1' ? 'selected' : ''}>0 - 1 (ثاني يفوز)</option>
+        </select>
+        <button onclick="saveMatchResult(${ri},${mi})">حفظ</button>
+        <button class="ghost" onclick="clearMatchResult(${ri},${mi})">مسح نتيجة</button>
+      </div>`;
+    });
+    html += `</div>`;
+  });
+  html += `</div>`;
+  host.innerHTML = html;
+}
+
+function resultToLabel(res){ if(!res) return ''; if(res[0]===1 && res[1]===0) return '1-0'; if(res[0]===0 && res[1]===1) return '0-1'; if(Math.abs(res[0]-res[1])<1e-9) return '0.5-0.5'; return '' }
+
+function saveMatchResult(ri,mi){ const sel = document.getElementById(`sel-${ri}-${mi}`); if(!sel) return; const v = sel.value; const match = state.rounds[ri][mi]; if(v===''){ if(!confirm('هل تريد تسجيل النتيجة كـ(تعادل)؟')) return; }
+  if(v==='1-0') match.result = [1,0]; else if(v==='0-1') match.result=[0,1]; else if(v==='0.5-0.5') match.result=[0.5,0.5]; else match.result=null;
+  rebuildStandings(); renderStandingsOrg(); renderAudience(); saveAll(); }
+function clearMatchResult(ri,mi){ if(!confirm('مسح نتيجة المباراة؟')) return; state.rounds[ri][mi].result = null; rebuildStandings(); renderStandingsOrg(); renderAudience(); saveAll(); }
+
+/* Audience render */
+function renderAudience(){ const sHost=document.getElementById('audience-standings'); const rHost=document.getElementById('audience-rounds'); if(!sHost||!rHost) return; sHost.innerHTML=''; rHost.innerHTML=''; if(state.players.length===0){ sHost.innerHTML='<div class="muted">لا يوجد لاعبين بعد</div>'; return; }
+  rebuildStandings();
+  const sorted = Object.values(state.standings).slice().sort((A,B)=>{ if(B.pts!==A.pts) return B.pts-A.pts; if(B.win!==A.win) return B.win-A.win; return A.name.localeCompare(B.name,'ar'); });
+  let html = `<h3>الترتيب العام</h3><div class="table"><table><thead><tr><th>اللاعب</th><th>لعب</th><th>فوز</th><th>تعادل</th><th>خسارة</th><th>نقاط</th></tr></thead><tbody>`;
+  sorted.forEach(t=> html += `<tr><td>${t.name}</td><td>${t.played}</td><td>${t.win}</td><td>${t.draw}</td><td>${t.loss}</td><td><b>${t.pts}</b></td></tr>`);
+  html += `</tbody></table></div>`;
+  sHost.innerHTML = html;
+
+  // rounds
+  let rhtml = `<h3>الجولات</h3>`;
+  state.rounds.forEach((round,ri)=>{
+    rhtml += `<div class="card"><h4>الجولة ${ri+1}</h4>`;
+    if(round.length===0) rhtml += `<div class="muted">لا مباريات</div>`;
+    round.forEach(m=> rhtml += `<div class="pair">${m.a} ${m.result ? '('+resultToLabel(m.result)+')' : '(لم تُسجَّل)'} <span style="margin-inline:8px">—</span> ${m.b}</div>`);
+    rhtml += `</div>`;
+  });
+  rHost.innerHTML = rhtml;
+}
+
+/* Reset */
+function resetAll(){ if(!confirm('مسح كل البيانات؟')) return; state.players=[]; state.rounds=[]; state.standings={}; saveAll(); renderOrganizer(); renderAudience(); alert('تم المسح'); }
+
+/* Init */
+loadAll(); document.addEventListener('DOMContentLoaded',()=>{ renderPlayersList(); renderOrganizer(); });
+</script>
+</body>
+</html>
